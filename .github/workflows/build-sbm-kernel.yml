@@ -7,17 +7,16 @@ on:
       - feat/ssr-support
 
 jobs:
-  build:
+  build-linux-windows:
     name: Build ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: linux, arch: amd64 }
           - { os: linux, arch: arm64 }
           - { os: linux, arch: "386" }
-          - { os: darwin, arch: amd64 }
-          - { os: darwin, arch: arm64 }
           - { os: windows, arch: amd64, ext: ".exe" }
     steps:
       - name: Checkout
@@ -38,7 +37,6 @@ jobs:
         run: |
           VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
           TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api"
-
           mkdir -p dist
           go build -v -trimpath -tags "${TAGS}" \
             -ldflags "-s -w -X 'github.com/sagernet/sing-box/constant.Version=${VERSION}'" \
@@ -50,7 +48,6 @@ jobs:
           cd dist
           VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
           NAME="sing-box-${VERSION}-${{ matrix.os }}-${{ matrix.arch }}"
-
           if [ "${{ matrix.os }}" = "windows" ]; then
             zip "${NAME}.zip" sing-box.exe
           else
@@ -61,5 +58,53 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sing-box-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/sing-box-*.*
+          retention-days: 30
+
+  build-darwin:
+    name: Build darwin-${{ matrix.arch }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64 }
+          - { arch: arm64 }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Build
+        env:
+          GOOS: darwin
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: "1"
+        run: |
+          VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
+          TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api"
+          mkdir -p dist
+          go build -v -trimpath -tags "${TAGS}" \
+            -ldflags "-s -w -X 'github.com/sagernet/sing-box/constant.Version=${VERSION}'" \
+            -o dist/sing-box \
+            ./cmd/sing-box
+
+      - name: Package
+        run: |
+          cd dist
+          VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
+          NAME="sing-box-${VERSION}-darwin-${{ matrix.arch }}"
+          tar czf "${NAME}.tar.gz" sing-box
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sing-box-darwin-${{ matrix.arch }}
           path: dist/sing-box-*.*
           retention-days: 30
