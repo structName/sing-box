@@ -1,0 +1,65 @@
+name: Build SBM Kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/ssr-support
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { os: linux, arch: amd64 }
+          - { os: linux, arch: arm64 }
+          - { os: linux, arch: "386" }
+          - { os: darwin, arch: amd64 }
+          - { os: darwin, arch: arm64 }
+          - { os: windows, arch: amd64, ext: ".exe" }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: "0"
+        run: |
+          VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
+          TAGS="with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api"
+
+          mkdir -p dist
+          go build -v -trimpath -tags "${TAGS}" \
+            -ldflags "-s -w -X 'github.com/sagernet/sing-box/constant.Version=${VERSION}'" \
+            -o "dist/sing-box${{ matrix.ext }}" \
+            ./cmd/sing-box
+
+      - name: Package
+        run: |
+          cd dist
+          VERSION=$(git describe --tags --always 2>/dev/null || echo "dev")
+          NAME="sing-box-${VERSION}-${{ matrix.os }}-${{ matrix.arch }}"
+
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            zip "${NAME}.zip" sing-box.exe
+          else
+            tar czf "${NAME}.tar.gz" sing-box
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sing-box-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/sing-box-*.*
+          retention-days: 30
